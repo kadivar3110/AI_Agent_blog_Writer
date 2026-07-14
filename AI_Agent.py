@@ -13,9 +13,9 @@ from langgraph.types import Send
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_community.tools.tavily_search import TavilySearchResults
-# -----------------------------
-# 1) Schemas
-# -----------------------------
+
+
+
 class Task(BaseModel):
     id: int
     title: str
@@ -50,7 +50,7 @@ class Plan(BaseModel):
 class EvidenceItem(BaseModel):
     title: str
     url: str
-    published_at: Optional[str] = None  # keep if Tavily provides; DO NOT rely on it
+    published_at: Optional[str] = None 
     snippet: Optional[str] = None
     source: Optional[str] = None
 
@@ -65,24 +65,19 @@ class EvidencePack(BaseModel):
     evidence: List[EvidenceItem] = Field(default_factory=list)
 class State(TypedDict):
     topic: str
-
-    # routing / research
     mode: str
     needs_research: bool
     queries: List[str]
     evidence: List[EvidenceItem]
     plan: Optional[Plan]
 
-    # workers
-    sections: Annotated[List[tuple[int, str]], operator.add]  # (task_id, section_md)
+
+    sections: Annotated[List[tuple[int, str]], operator.add] 
     final: str
-# -----------------------------
-# 2) LLM
-# -----------------------------
+    
 llm = ChatOpenAI(model="gpt-4.1-mini")
-# -----------------------------
-# 3) Router (decide upfront)
-# -----------------------------
+
+
 ROUTER_SYSTEM = """You are a routing module for a technical blog planner.
 
 Decide whether web research is needed BEFORE planning.
@@ -120,9 +115,7 @@ def router_node(state: State) -> dict:
 
 def route_next(state: State) -> str:
     return "research" if state["needs_research"] else "orchestrator"
-# -----------------------------
-# 4) Research (Tavily) 
-# -----------------------------
+
 def _tavily_search(query: str, max_results: int = 5) -> List[dict]:
     
     tool = TavilySearchResults(max_results=max_results)
@@ -157,7 +150,6 @@ Rules:
 
 def research_node(state: State) -> dict:
 
-    # take the first 10 queries from state
     queries = (state.get("queries", []) or [])
     max_results = 6
 
@@ -177,16 +169,14 @@ def research_node(state: State) -> dict:
         ]
     )
 
-    # Deduplicate by URL
+
     dedup = {}
     for e in pack.evidence:
         if e.url:
             dedup[e.url] = e
 
     return {"evidence": list(dedup.values())}
-# -----------------------------
-# 5) Orchestrator (Plan)
-# -----------------------------
+
 ORCH_SYSTEM = """You are a senior technical writer and developer advocate.
 Your job is to produce a highly actionable outline for a technical blog post.
 
@@ -243,9 +233,7 @@ def orchestrator_node(state: State) -> dict:
     )
 
     return {"plan": plan}
-# -----------------------------
-# 6) Fanout
-# -----------------------------
+
 def fanout(state: State):
     return [
         Send(
@@ -260,9 +248,7 @@ def fanout(state: State):
         )
         for task in state["plan"].tasks
     ]
-# -----------------------------
-# 7) Worker (write one section)
-# -----------------------------
+
 WORKER_SYSTEM = """You are a senior technical writer and developer advocate.
 Write ONE section of a technical blog post in Markdown.
 
@@ -338,9 +324,7 @@ def worker_node(payload: dict) -> dict:
     ).content.strip()
 
     return {"sections": [(task.id, section_md)]}
-# -----------------------------
-# 8) Reducer (merge + save)
-# -----------------------------
+
 def reducer_node(state: State) -> dict:
 
     plan = state["plan"]
@@ -353,9 +337,7 @@ def reducer_node(state: State) -> dict:
     Path(filename).write_text(final_md, encoding="utf-8")
 
     return {"final": final_md}
-# -----------------------------
-# 9) Build graph
-# -----------------------------
+
 g = StateGraph(State)
 g.add_node("router", router_node)
 g.add_node("research", research_node)
@@ -374,9 +356,6 @@ g.add_edge("reducer", END)
 app = g.compile()
 app
 
-# -----------------------------
-# 10) Runner
-# -----------------------------
 def run(topic: str):
     out = app.invoke(
         {
@@ -392,5 +371,4 @@ def run(topic: str):
     )
 
     return out
-#run("Write a blog on Open Source LLMs in 2026")
 run("State of Multimodal LLMs in 2026")
